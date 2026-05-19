@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduSphere LMS</title>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Material Symbols -->
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+
+  <!-- Tailwind CSS Play CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'primary':                    '#142175',
+            'primary-container':          '#2e3a8c',
+            'on-primary':                 '#ffffff',
+            'on-primary-container':       '#9ea9ff',
+            'primary-fixed':              '#dfe0ff',
+            'surface-tint':               '#4b57aa',
+            'secondary':                  '#0058be',
+            'secondary-container':        '#2170e4',
+            'on-secondary':               '#ffffff',
+            'on-secondary-container':     '#fefcff',
+            'secondary-fixed':            '#d8e2ff',
+            'tertiary':                   '#003421',
+            'tertiary-container':         '#004d33',
+            'on-tertiary':                '#ffffff',
+            'on-tertiary-container':      '#2dc68d',
+            'tertiary-fixed':             '#6ffbbe',
+            'error':                      '#ba1a1a',
+            'error-container':            '#ffdad6',
+            'on-error':                   '#ffffff',
+            'on-error-container':         '#93000a',
+            'surface':                    '#f8f9ff',
+            'surface-dim':                '#cbdbf5',
+            'surface-bright':             '#f8f9ff',
+            'surface-container-lowest':   '#ffffff',
+            'surface-container-low':      '#eff4ff',
+            'surface-container':          '#e5eeff',
+            'surface-container-high':     '#dce9ff',
+            'surface-container-highest':  '#d3e4fe',
+            'on-surface':                 '#0b1c30',
+            'on-surface-variant':         '#454651',
+            'outline':                    '#767682',
+            'outline-variant':            '#c6c5d3',
+            'background':                 '#f8f9ff',
+            'inverse-surface':            '#213145',
+            'inverse-on-surface':         '#eaf1ff',
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          fontSize: {
+            'headline-xl': ['40px', { lineHeight: '48px', letterSpacing: '-0.02em', fontWeight: '700' }],
+            'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.02em', fontWeight: '700' }],
+            'headline-md': ['24px', { lineHeight: '32px', fontWeight: '600' }],
+            'body-lg':     ['18px', { lineHeight: '28px', fontWeight: '400' }],
+            'body-md':     ['16px', { lineHeight: '24px', fontWeight: '400' }],
+            'label-md':    ['14px', { lineHeight: '20px', fontWeight: '500' }],
+            'label-sm':    ['12px', { lineHeight: '16px', fontWeight: '600' }],
+          },
+          spacing: {
+            'margin-mobile':  '1rem',
+            'margin-desktop': '2rem',
+            'gutter':         '1.5rem',
+          },
+          maxWidth: {
+            'container': '1280px',
+          },
+          borderRadius: {
+            DEFAULT: '0.5rem',
+            'md': '0.75rem',
+            'xl': '1.5rem',
+          },
+          boxShadow: {
+            'card':  '0px 4px 12px rgba(0,0,0,0.05)',
+            'card-hover': '0px 8px 16px rgba(0,0,0,0.08)',
+            'modal': '0px 10px 25px rgba(0,0,0,0.1)',
+          },
+          transitionDuration: {
+            DEFAULT: '200ms',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body class="bg-surface text-on-surface font-sans antialiased">
+
+  <!-- Skip to main content (accesibilidad) -->
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-on-primary focus:rounded-lg focus:text-label-md">
+    Saltar al contenido principal
+  </a>
+
+  <!-- Contenedor raíz de la SPA -->
+  <div id="app" role="main" aria-live="polite"></div>
+
+  <!-- Toast container -->
+  <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-3 pointer-events-none" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- App entry point -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
