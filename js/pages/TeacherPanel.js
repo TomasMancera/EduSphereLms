@@ -90,29 +90,8 @@ export function TeacherPanel() {
   `;
   grid.appendChild(coursesSection);
 
-  // ── Upload simulado (1/3) ─────────────────────────────────
-  const uploadSection = document.createElement('section');
-  uploadSection.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card p-6 flex flex-col gap-4';
-  uploadSection.setAttribute('aria-label', 'Subir contenido');
-  uploadSection.innerHTML = `
-    <div class="flex items-center gap-2">
-      <span class="material-symbols-outlined text-secondary" style="font-size:20px">cloud_upload</span>
-      <h2 class="font-headline-md text-on-surface">Subir contenido</h2>
-    </div>
-    <div
-      id="drop-zone"
-      class="drop-zone p-8 flex flex-col items-center gap-3 cursor-pointer"
-      role="button"
-      aria-label="Zona de carga de archivos. Haz clic o arrastra un archivo"
-      tabindex="0"
-    >
-      <span class="material-symbols-outlined text-on-surface-variant" style="font-size:48px">upload_file</span>
-      <p class="font-label-md text-on-surface text-center">Haz clic o arrastra tu archivo aquí</p>
-      <p class="font-label-sm text-on-surface-variant text-center">Video, PDF o SCORM</p>
-    </div>
-    <p id="upload-feedback" class="font-label-sm text-on-tertiary-container hidden text-center"></p>
-  `;
-  grid.appendChild(uploadSection);
+  // ── Carga real de PDFs (1/3) ─────────────────────────────
+  grid.appendChild(_createUploadSection());
   main.appendChild(grid);
 
   // ── Tabla de progreso de estudiantes ──────────────────────
@@ -166,15 +145,37 @@ export function TeacherPanel() {
   const toolsGrid = document.createElement('div');
   toolsGrid.className = 'grid grid-cols-1 md:grid-cols-2 gap-gutter';
 
-  // Formulario: agregar módulo
-  const moduleForm = _createModuleForm();
-  toolsGrid.appendChild(moduleForm);
+  // Formulario: agregar módulo (wired with drafts list)
+  let refreshDrafts;
+  const formResult = _createModuleForm({ onSaved: () => refreshDrafts?.() });
+  toolsGrid.appendChild(formResult.element);
 
-  // Formulario: agregar pregunta
-  const quizForm = _createQuizForm();
-  toolsGrid.appendChild(quizForm);
+  // Formulario: agregar pregunta (wired with quiz bank list)
+  let refreshQuizBank;
+  const quizFormResult = _createQuizForm({ onSaved: () => refreshQuizBank?.() });
+  toolsGrid.appendChild(quizFormResult.element);
 
   main.appendChild(toolsGrid);
+
+  // ── Lista de borradores de módulos ────────────────────────
+  const draftsResult = _createDraftsList({
+    onEdit: (draft, idx) => {
+      formResult.loadDraft(draft, idx);
+      formResult.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+  });
+  refreshDrafts = () => draftsResult.refresh();
+  main.appendChild(draftsResult.element);
+
+  // ── Banco de preguntas ────────────────────────────────────
+  const quizBankResult = _createQuizBankList({
+    onEdit: (question, idx) => {
+      quizFormResult.loadQuestion(question, idx);
+      quizFormResult.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+  });
+  refreshQuizBank = () => quizBankResult.refresh();
+  main.appendChild(quizBankResult.element);
   page.appendChild(main);
 
   // ── Footer ────────────────────────────────────────────────
@@ -186,34 +187,6 @@ export function TeacherPanel() {
   // ── Event listeners ───────────────────────────────────────
   page.querySelector('#btn-create-course').addEventListener('click', () => {
     Toast.show('Funcionalidad de creación de cursos próximamente.', 'info');
-  });
-
-  const dropZone = page.querySelector('#drop-zone');
-  const uploadFeedback = page.querySelector('#upload-feedback');
-
-  ['dragover', 'dragenter'].forEach(evt => {
-    dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
-  });
-  ['dragleave', 'dragend', 'drop'].forEach(evt => {
-    dropZone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropZone.classList.remove('drag-over');
-      if (evt === 'drop') {
-        const file = e.dataTransfer?.files?.[0];
-        if (file) {
-          uploadFeedback.textContent = `Archivo "${file.name}" cargado con éxito (simulado).`;
-          uploadFeedback.classList.remove('hidden');
-        }
-      }
-    });
-  });
-  dropZone.addEventListener('click', () => {
-    uploadFeedback.textContent = 'Carga simulada completada.';
-    uploadFeedback.classList.remove('hidden');
-    setTimeout(() => uploadFeedback.classList.add('hidden'), 3000);
-  });
-  dropZone.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') dropZone.click();
   });
 
   // Búsqueda de estudiantes
@@ -315,7 +288,9 @@ function _renderStudentRows(students, courses) {
   }).join('');
 }
 
-function _createModuleForm() {
+function _createModuleForm({ onSaved } = {}) {
+  let editingIndex = -1;
+
   const section = document.createElement('section');
   section.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card p-6 flex flex-col gap-4 relative overflow-hidden';
   section.setAttribute('aria-label', 'Agregar módulo');
@@ -323,7 +298,7 @@ function _createModuleForm() {
     <div class="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" aria-hidden="true"></div>
     <div class="flex items-center gap-2">
       <span class="material-symbols-outlined text-secondary" style="font-size:20px">add_box</span>
-      <h2 class="font-headline-md text-on-surface">Agregar módulo</h2>
+      <h2 id="module-form-heading" class="font-headline-md text-on-surface">Agregar módulo</h2>
     </div>
     <form id="module-form" novalidate class="flex flex-col gap-4">
       <div class="flex flex-col gap-1">
@@ -340,10 +315,14 @@ function _createModuleForm() {
         <textarea id="module-desc" rows="3" placeholder="Describe el contenido del módulo..."
           class="input-glow w-full px-4 py-3 border border-outline-variant rounded-lg font-body-md text-on-surface focus:border-secondary transition-colors resize-none"></textarea>
       </div>
-      <button type="submit"
+      <button type="submit" id="module-submit-btn"
         class="cursor-pointer flex items-center justify-center gap-2 bg-secondary-container text-on-secondary-container font-label-md py-2.5 px-5 rounded-lg hover:opacity-90 active:scale-[0.98] transition-all duration-200 min-h-[44px]">
         <span class="material-symbols-outlined" style="font-size:18px">save</span>
         Guardar borrador
+      </button>
+      <button type="button" id="module-cancel-btn"
+        class="hidden cursor-pointer font-label-sm text-on-surface-variant underline text-center py-1">
+        Cancelar edición
       </button>
     </form>
   `;
@@ -364,19 +343,146 @@ function _createModuleForm() {
     errEl.classList.add('hidden');
     section.querySelector('#module-title').removeAttribute('aria-invalid');
 
-    // Persistir en localStorage como borrador
     const drafts = StorageService.get('edu_module_drafts') || [];
-    drafts.push({ title, description: section.querySelector('#module-desc').value.trim(), createdAt: new Date().toISOString() });
-    StorageService.save('edu_module_drafts', drafts);
+    const draft = {
+      title,
+      description: section.querySelector('#module-desc').value.trim(),
+      createdAt: editingIndex >= 0 ? drafts[editingIndex].createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
 
-    Toast.show(`Módulo "${title}" guardado como borrador.`);
+    if (editingIndex >= 0) {
+      drafts[editingIndex] = draft;
+      Toast.show(`Módulo "${title}" actualizado.`);
+      editingIndex = -1;
+      _resetModuleForm(section);
+    } else {
+      drafts.push(draft);
+      Toast.show(`Módulo "${title}" guardado como borrador.`);
+    }
+
+    StorageService.save('edu_module_drafts', drafts);
+    onSaved?.();
     e.target.reset();
   });
 
-  return section;
+  section.querySelector('#module-cancel-btn').addEventListener('click', () => {
+    editingIndex = -1;
+    section.querySelector('#module-form').reset();
+    _resetModuleForm(section);
+  });
+
+  function loadDraft(draft, idx) {
+    editingIndex = idx;
+    section.querySelector('#module-title').value = draft.title;
+    section.querySelector('#module-desc').value = draft.description || '';
+    section.querySelector('#module-form-heading').textContent = 'Editar módulo';
+    const btn = section.querySelector('#module-submit-btn');
+    btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px">edit</span> Actualizar borrador`;
+    section.querySelector('#module-cancel-btn').classList.remove('hidden');
+    section.querySelector('#module-title').focus();
+  }
+
+  return { element: section, loadDraft };
 }
 
-function _createQuizForm() {
+function _resetModuleForm(section) {
+  section.querySelector('#module-form-heading').textContent = 'Agregar módulo';
+  const btn = section.querySelector('#module-submit-btn');
+  btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px">save</span> Guardar borrador`;
+  section.querySelector('#module-cancel-btn').classList.add('hidden');
+}
+
+function _createDraftsList({ onEdit } = {}) {
+  const section = document.createElement('section');
+  section.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card overflow-hidden';
+  section.setAttribute('aria-label', 'Borradores de módulos');
+
+  function refresh() {
+    const drafts = StorageService.get('edu_module_drafts') || [];
+    section.innerHTML = `
+      <div class="px-6 py-4 border-b border-outline-variant/30 flex items-center gap-2">
+        <span class="material-symbols-outlined text-secondary" style="font-size:20px">draft</span>
+        <h2 class="font-headline-md text-on-surface">Borradores de módulos</h2>
+        ${drafts.length > 0
+          ? `<span class="ml-1 bg-primary text-on-primary font-label-sm px-2 py-0.5 rounded-full">${drafts.length}</span>`
+          : ''}
+      </div>
+      ${drafts.length === 0
+        ? `<div class="py-10 text-center text-on-surface-variant">
+            <span class="material-symbols-outlined block mb-2" style="font-size:40px">draft</span>
+            <p class="font-body-md">Aún no hay borradores guardados.</p>
+           </div>`
+        : `<ul class="divide-y divide-outline-variant/30">
+            ${drafts.map((d, i) => `
+              <li class="flex items-start gap-4 px-6 py-4 hover:bg-surface-container-low transition-colors">
+                <div class="flex-1 min-w-0">
+                  <p class="font-label-md text-on-surface">${_escHtml(d.title)}</p>
+                  ${d.description
+                    ? `<p class="font-label-sm text-on-surface-variant mt-0.5 line-clamp-2">${_escHtml(d.description)}</p>`
+                    : ''}
+                  <p class="font-label-sm text-on-surface-variant/60 mt-1">${_formatDate(d.updatedAt || d.createdAt)}</p>
+                </div>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                  <button type="button" data-action="edit" data-idx="${i}"
+                    class="cursor-pointer flex items-center gap-1 text-secondary font-label-sm hover:underline min-h-[44px] px-2">
+                    <span class="material-symbols-outlined" style="font-size:16px">edit</span>
+                    Editar
+                  </button>
+                  <button type="button" data-action="delete" data-idx="${i}"
+                    class="cursor-pointer flex items-center gap-1 text-error font-label-sm hover:underline min-h-[44px] px-2">
+                    <span class="material-symbols-outlined" style="font-size:16px">delete</span>
+                    Eliminar
+                  </button>
+                </div>
+              </li>
+            `).join('')}
+           </ul>`
+      }
+    `;
+
+    section.querySelectorAll('[data-action="edit"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        const current = StorageService.get('edu_module_drafts') || [];
+        onEdit?.(current[idx], idx);
+      });
+    });
+
+    section.querySelectorAll('[data-action="delete"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        const current = StorageService.get('edu_module_drafts') || [];
+        const [removed] = current.splice(idx, 1);
+        StorageService.save('edu_module_drafts', current);
+        Toast.show(`Borrador "${removed.title}" eliminado.`, 'info');
+        refresh();
+      });
+    });
+  }
+
+  refresh();
+  return { element: section, refresh };
+}
+
+function _escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function _formatDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch { return ''; }
+}
+
+function _createQuizForm({ onSaved } = {}) {
+  let editingIndex = -1;
+
   const section = document.createElement('section');
   section.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card p-6 flex flex-col gap-4 relative overflow-hidden';
   section.setAttribute('aria-label', 'Agregar pregunta al quiz');
@@ -384,7 +490,7 @@ function _createQuizForm() {
     <div class="absolute top-0 right-0 w-32 h-32 bg-secondary/5 rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" aria-hidden="true"></div>
     <div class="flex items-center gap-2">
       <span class="material-symbols-outlined text-secondary" style="font-size:20px">quiz</span>
-      <h2 class="font-headline-md text-on-surface">Agregar pregunta</h2>
+      <h2 id="quiz-form-heading" class="font-headline-md text-on-surface">Agregar pregunta</h2>
     </div>
     <form id="quiz-form" novalidate class="flex flex-col gap-4">
       <div class="flex flex-col gap-1">
@@ -408,10 +514,14 @@ function _createQuizForm() {
           `).join('')}
         </div>
       </fieldset>
-      <button type="submit"
+      <button type="submit" id="quiz-submit-btn"
         class="cursor-pointer flex items-center justify-center gap-2 bg-surface-tint text-on-primary font-label-md py-2.5 px-5 rounded-lg hover:opacity-90 active:scale-[0.98] transition-all duration-200 min-h-[44px]">
         <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
         Agregar al banco
+      </button>
+      <button type="button" id="quiz-cancel-btn"
+        class="hidden cursor-pointer font-label-sm text-on-surface-variant underline text-center py-1">
+        Cancelar edición
       </button>
     </form>
   `;
@@ -422,7 +532,7 @@ function _createQuizForm() {
     const errEl     = section.querySelector('#quiz-question-error');
     const correct   = section.querySelector('input[name="correct-answer"]:checked');
     const optInputs = section.querySelectorAll('#quiz-options input[type="text"]');
-    const options   = [...optInputs].map(i => i.value.trim());
+    const options   = [...optInputs].map(inp => inp.value.trim());
 
     if (!question) {
       errEl.textContent = 'La pregunta es obligatoria.';
@@ -436,12 +546,334 @@ function _createQuizForm() {
     section.querySelector('#quiz-question').removeAttribute('aria-invalid');
 
     const bank = StorageService.get('edu_quiz_bank') || [];
-    bank.push({ question, options, correct: correct ? Number(correct.value) : 0, createdAt: new Date().toISOString() });
-    StorageService.save('edu_quiz_bank', bank);
+    const entry = {
+      question,
+      options,
+      correct: correct ? Number(correct.value) : 0,
+      createdAt: editingIndex >= 0 ? bank[editingIndex].createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
 
-    Toast.show('Pregunta agregada al banco de preguntas.');
+    if (editingIndex >= 0) {
+      bank[editingIndex] = entry;
+      Toast.show('Pregunta actualizada en el banco.');
+      editingIndex = -1;
+      _resetQuizForm(section);
+    } else {
+      bank.push(entry);
+      Toast.show('Pregunta agregada al banco de preguntas.');
+    }
+
+    StorageService.save('edu_quiz_bank', bank);
+    onSaved?.();
     e.target.reset();
   });
 
+  section.querySelector('#quiz-cancel-btn').addEventListener('click', () => {
+    editingIndex = -1;
+    section.querySelector('#quiz-form').reset();
+    _resetQuizForm(section);
+  });
+
+  function loadQuestion(q, idx) {
+    editingIndex = idx;
+    section.querySelector('#quiz-question').value = q.question;
+    const optInputs = section.querySelectorAll('#quiz-options input[type="text"]');
+    const radios    = section.querySelectorAll('input[name="correct-answer"]');
+    optInputs.forEach((inp, i) => { inp.value = q.options?.[i] || ''; });
+    radios.forEach((r, i) => { r.checked = i === q.correct; });
+    section.querySelector('#quiz-form-heading').textContent = 'Editar pregunta';
+    const btn = section.querySelector('#quiz-submit-btn');
+    btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px">edit</span> Actualizar pregunta`;
+    section.querySelector('#quiz-cancel-btn').classList.remove('hidden');
+    section.querySelector('#quiz-question').focus();
+  }
+
+  return { element: section, loadQuestion };
+}
+
+function _resetQuizForm(section) {
+  section.querySelector('#quiz-form-heading').textContent = 'Agregar pregunta';
+  const btn = section.querySelector('#quiz-submit-btn');
+  btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px">add_circle</span> Agregar al banco`;
+  section.querySelector('#quiz-cancel-btn').classList.add('hidden');
+}
+
+function _createQuizBankList({ onEdit } = {}) {
+  const LETTERS = ['A', 'B', 'C', 'D'];
+
+  const section = document.createElement('section');
+  section.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card overflow-hidden';
+  section.setAttribute('aria-label', 'Banco de preguntas');
+
+  function refresh() {
+    const bank = StorageService.get('edu_quiz_bank') || [];
+    section.innerHTML = `
+      <div class="px-6 py-4 border-b border-outline-variant/30 flex items-center gap-2">
+        <span class="material-symbols-outlined text-secondary" style="font-size:20px">quiz</span>
+        <h2 class="font-headline-md text-on-surface">Banco de preguntas</h2>
+        ${bank.length > 0
+          ? `<span class="ml-1 bg-primary text-on-primary font-label-sm px-2 py-0.5 rounded-full">${bank.length}</span>`
+          : ''}
+      </div>
+      ${bank.length === 0
+        ? `<div class="py-10 text-center text-on-surface-variant">
+            <span class="material-symbols-outlined block mb-2" style="font-size:40px">quiz</span>
+            <p class="font-body-md">Aún no hay preguntas en el banco.</p>
+           </div>`
+        : `<ul class="divide-y divide-outline-variant/30">
+            ${bank.map((q, i) => `
+              <li class="px-6 py-4 hover:bg-surface-container-low transition-colors">
+                <div class="flex items-start gap-4">
+                  <div class="flex-1 min-w-0">
+                    <p class="font-label-md text-on-surface">${_escHtml(q.question)}</p>
+                    <ul class="mt-2 flex flex-col gap-1">
+                      ${(q.options || []).map((opt, oi) => opt ? `
+                        <li class="flex items-center gap-2">
+                          <span class="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center font-label-sm
+                            ${oi === q.correct
+                              ? 'bg-on-tertiary-container text-tertiary-container'
+                              : 'bg-surface-container text-on-surface-variant'}">
+                            ${LETTERS[oi]}
+                          </span>
+                          <span class="font-label-sm ${oi === q.correct ? 'text-on-surface font-bold' : 'text-on-surface-variant'}">
+                            ${_escHtml(opt)}
+                          </span>
+                          ${oi === q.correct
+                            ? `<span class="material-symbols-outlined text-on-tertiary-container" style="font-size:14px">check_circle</span>`
+                            : ''}
+                        </li>
+                      ` : '').join('')}
+                    </ul>
+                    <p class="font-label-sm text-on-surface-variant/60 mt-2">${_formatDate(q.updatedAt || q.createdAt)}</p>
+                  </div>
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button type="button" data-action="edit" data-idx="${i}"
+                      class="cursor-pointer flex items-center gap-1 text-secondary font-label-sm hover:underline min-h-[44px] px-2">
+                      <span class="material-symbols-outlined" style="font-size:16px">edit</span>
+                      Editar
+                    </button>
+                    <button type="button" data-action="delete" data-idx="${i}"
+                      class="cursor-pointer flex items-center gap-1 text-error font-label-sm hover:underline min-h-[44px] px-2">
+                      <span class="material-symbols-outlined" style="font-size:16px">delete</span>
+                      Eliminar
+                    </button>
+                  </div>
+                </div>
+              </li>
+            `).join('')}
+           </ul>`
+      }
+    `;
+
+    section.querySelectorAll('[data-action="edit"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx     = Number(btn.dataset.idx);
+        const current = StorageService.get('edu_quiz_bank') || [];
+        onEdit?.(current[idx], idx);
+      });
+    });
+
+    section.querySelectorAll('[data-action="delete"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx     = Number(btn.dataset.idx);
+        const current = StorageService.get('edu_quiz_bank') || [];
+        const [removed] = current.splice(idx, 1);
+        StorageService.save('edu_quiz_bank', current);
+        Toast.show(`Pregunta eliminada del banco.`, 'info');
+        refresh();
+      });
+    });
+  }
+
+  refresh();
+  return { element: section, refresh };
+}
+
+// ── Upload real de PDFs ────────────────────────────────────
+
+const MAX_PDF_BYTES = 2 * 1024 * 1024; // 2 MB antes de base64
+
+function _createUploadSection() {
+  const section = document.createElement('section');
+  section.className = 'bg-surface-container-lowest rounded-xl border border-outline-variant/30 shadow-card p-6 flex flex-col gap-4';
+  section.setAttribute('aria-label', 'Subir contenido PDF');
+
+  section.innerHTML = `
+    <div class="flex items-center gap-2">
+      <span class="material-symbols-outlined text-secondary" style="font-size:20px">cloud_upload</span>
+      <h2 class="font-headline-md text-on-surface">Subir contenido</h2>
+    </div>
+    <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" class="sr-only" aria-label="Seleccionar archivo PDF" />
+    <div
+      id="drop-zone"
+      class="drop-zone p-8 flex flex-col items-center gap-3 cursor-pointer"
+      role="button"
+      aria-label="Zona de carga de archivos PDF. Haz clic o arrastra un PDF aquí"
+      tabindex="0"
+    >
+      <span class="material-symbols-outlined text-on-surface-variant" style="font-size:48px">picture_as_pdf</span>
+      <p class="font-label-md text-on-surface text-center">Haz clic o arrastra tu PDF aquí</p>
+      <p class="font-label-sm text-on-surface-variant text-center">Solo archivos PDF · Máx. 2 MB</p>
+    </div>
+    <p id="upload-error" class="font-label-sm text-error hidden text-center" role="alert"></p>
+    <div id="upload-list" class="flex flex-col gap-2"></div>
+  `;
+
+  const fileInput = section.querySelector('#pdf-file-input');
+  const dropZone  = section.querySelector('#drop-zone');
+  const errorEl   = section.querySelector('#upload-error');
+
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.classList.remove('hidden');
+    setTimeout(() => errorEl.classList.add('hidden'), 4000);
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showError('Solo se permiten archivos PDF.');
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      showError(`El archivo supera el límite de 2 MB (${(file.size / 1024 / 1024).toFixed(1)} MB).`);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const uploads = StorageService.get('edu_uploads') || [];
+      const entry = {
+        id: Date.now().toString(36),
+        name: file.name,
+        size: file.size,
+        dataUrl: e.target.result,
+        uploadedAt: new Date().toISOString(),
+      };
+      try {
+        uploads.push(entry);
+        StorageService.save('edu_uploads', uploads);
+        Toast.show(`"${file.name}" guardado correctamente.`);
+        _renderUploadList(section);
+      } catch {
+        showError('No hay espacio suficiente en el almacenamiento del navegador.');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  ['dragover', 'dragenter'].forEach(evt => {
+    dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  });
+  ['dragleave', 'dragend'].forEach(evt => {
+    dropZone.addEventListener(evt, () => dropZone.classList.remove('drag-over'));
+  });
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFile(e.dataTransfer?.files?.[0]);
+  });
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') fileInput.click();
+  });
+  fileInput.addEventListener('change', () => {
+    handleFile(fileInput.files?.[0]);
+    fileInput.value = '';
+  });
+
+  _renderUploadList(section);
   return section;
+}
+
+function _renderUploadList(section) {
+  const uploads = StorageService.get('edu_uploads') || [];
+  const listEl  = section.querySelector('#upload-list');
+  if (!listEl) return;
+
+  if (uploads.length === 0) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  listEl.innerHTML = `
+    <p class="font-label-sm text-on-surface-variant pt-2 border-t border-outline-variant/30">PDFs guardados</p>
+    ${uploads.map((u, i) => `
+      <div class="flex items-center gap-2 py-1">
+        <span class="material-symbols-outlined text-error flex-shrink-0" style="font-size:18px">picture_as_pdf</span>
+        <span class="font-label-sm text-on-surface flex-1 truncate" title="${_escHtml(u.name)}">${_escHtml(u.name)}</span>
+        <span class="font-label-sm text-on-surface-variant flex-shrink-0">${(u.size / 1024).toFixed(0)} KB</span>
+        <button type="button" data-action="view" data-idx="${i}"
+          class="cursor-pointer flex items-center gap-1 text-secondary font-label-sm hover:underline min-h-[44px] px-1 flex-shrink-0">
+          <span class="material-symbols-outlined" style="font-size:16px">visibility</span>
+          Ver
+        </button>
+        <button type="button" data-action="delete-upload" data-idx="${i}"
+          class="cursor-pointer flex items-center gap-1 text-error font-label-sm hover:underline min-h-[44px] px-1 flex-shrink-0">
+          <span class="material-symbols-outlined" style="font-size:16px">delete</span>
+        </button>
+      </div>
+    `).join('')}
+  `;
+
+  listEl.querySelectorAll('[data-action="view"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx     = Number(btn.dataset.idx);
+      const current = StorageService.get('edu_uploads') || [];
+      const u = current[idx];
+      if (u) _openPdfViewer(u.name, u.dataUrl);
+    });
+  });
+
+  listEl.querySelectorAll('[data-action="delete-upload"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx     = Number(btn.dataset.idx);
+      const current = StorageService.get('edu_uploads') || [];
+      const [removed] = current.splice(idx, 1);
+      StorageService.save('edu_uploads', current);
+      Toast.show(`"${removed.name}" eliminado.`, 'info');
+      _renderUploadList(section);
+    });
+  });
+}
+
+function _openPdfViewer(name, dataUrl) {
+  // Construir Blob desde base64 para evitar limitaciones de iframe con data URLs largas
+  const base64 = dataUrl.split(',')[1];
+  const binary  = atob(base64);
+  const bytes   = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const blob    = new Blob([bytes], { type: 'application/pdf' });
+  const blobUrl = URL.createObjectURL(blob);
+
+  const overlay = document.createElement('div');
+  overlay.className = 'pdf-modal-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', `Visor PDF: ${name}`);
+  overlay.innerHTML = `
+    <div class="pdf-modal-header">
+      <span class="material-symbols-outlined text-on-surface-variant flex-shrink-0" style="font-size:20px">picture_as_pdf</span>
+      <span class="font-label-md text-on-surface flex-1 truncate">${_escHtml(name)}</span>
+      <button id="pdf-modal-close" type="button" aria-label="Cerrar visor"
+        class="cursor-pointer flex items-center gap-1 text-on-surface-variant hover:text-on-surface transition-colors min-h-[44px] px-3">
+        <span class="material-symbols-outlined" style="font-size:22px">close</span>
+        Cerrar
+      </button>
+    </div>
+    <iframe class="pdf-modal-frame" src="${blobUrl}" title="Visor PDF: ${_escHtml(name)}"></iframe>
+  `;
+
+  function close() {
+    overlay.remove();
+    URL.revokeObjectURL(blobUrl);
+    document.removeEventListener('keydown', onKey);
+  }
+  function onKey(e) { if (e.key === 'Escape') close(); }
+
+  overlay.querySelector('#pdf-modal-close').addEventListener('click', close);
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(overlay);
+  overlay.querySelector('#pdf-modal-close').focus();
 }
