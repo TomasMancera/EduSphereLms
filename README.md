@@ -307,4 +307,4 @@ plataformaCursos/
 
 ---
 
-*Desarrollado con asistencia de Claude (Anthropic) — Semestre 8, 2025.*
+
